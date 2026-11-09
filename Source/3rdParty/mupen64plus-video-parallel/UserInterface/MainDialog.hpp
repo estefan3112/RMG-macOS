@@ -34,6 +34,7 @@ private:
     QLineEdit* shaderCustomLineEdit = nullptr;
     QPushButton* shaderBrowseButton = nullptr;
     QCheckBox* shaderFullWindowCheckBox = nullptr;
+    bool loadingShaderSettings = false;
 
     void setupShaderTab(void);
     void setShaderPreset(const QString& preset);

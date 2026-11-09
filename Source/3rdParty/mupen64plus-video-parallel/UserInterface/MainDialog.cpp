@@ -22,15 +22,19 @@
 #include <QFormLayout>
 
 // bundled presets, relative to the Shaders folder in RMG's data directory
+// fullWindow: the preset draws a bezel and background around the game
+// itself, so selecting it also ticks "Use the whole window"
 static const struct
 {
     const char* name;
     const char* preset;
+    bool fullWindow;
 } l_BundledShaderPresets[] =
 {
-    { "crt-easymode",  "crt/crt-easymode.slangp" },
-    { "crt-cgwg-fast", "crt/crt-cgwg-fast.slangp" },
-    { "koko-aio",      "bezel/koko-aio/koko-aio-ng.slangp" },
+    { "crt-cgwg-fast",                 "crt/crt-cgwg-fast.slangp", false },
+    { "koko-aio: Monitor (Ambilight)", "bezel/koko-aio/Presets-ng/Monitor-Ambilight-immersive_RMG.slangp", true },
+    { "koko-aio: TV (NTSC, sharp)",    "bezel/koko-aio/Presets-ng/TV/Tv-NTSC_Generic-AA_sharp-Selective_RMG.slangp", true },
+    { "koko-aio: TV (PAL, vintage)",   "bezel/koko-aio/Presets-4.1/tv-PAL-my-old_RMG.slangp", true },
 };
 
 using namespace UserInterface;
@@ -104,9 +108,11 @@ MainDialog::MainDialog(QWidget* parent) : QDialog(parent)
     this->verticalSyncCheckBox->setChecked(ConfigGetParamBool(configVideoParallel, KEY_VSYNC));
 
     this->setupShaderTab();
+    this->loadingShaderSettings = true;
     const char* shaderPreset = ConfigGetParamString(configVideoParallel, KEY_SHADERPRESET);
     this->setShaderPreset(shaderPreset != nullptr ? QString::fromUtf8(shaderPreset) : QString());
     this->shaderFullWindowCheckBox->setChecked(ConfigGetParamBool(configVideoParallel, KEY_SHADERFULLWINDOW));
+    this->loadingShaderSettings = false;
 }
 
 void MainDialog::setupShaderTab(void)
@@ -145,6 +151,8 @@ void MainDialog::setupShaderTab(void)
                        "With Custom, any preset of the full slang-shaders collection can be "
                        "used, including the koko-aio variants in the bundled "
                        "bezel/koko-aio folder. Shaders need librashader.\n\n"
+                       "The koko-aio presets look best with a wide window, "
+                       "e.g. a screen size of 3700 x 1920.\n\n"
                        "Use the whole window only with shaders that keep the aspect ratio "
                        "themselves (like koko-aio with bezels), others get stretched.");
     layout->addWidget(hintLabel);
@@ -202,6 +210,13 @@ void MainDialog::shaderPresetChanged(int index)
     bool custom = index == this->shaderPresetComboBox->count() - 1;
     this->shaderCustomLineEdit->setEnabled(custom);
     this->shaderBrowseButton->setEnabled(custom);
+
+    // bundled presets with bezel and background need the whole window,
+    // only when the user picks them, not when the dialog is loading
+    if (!this->loadingShaderSettings && index > 0 && !custom)
+    {
+        this->shaderFullWindowCheckBox->setChecked(l_BundledShaderPresets[index - 1].fullWindow);
+    }
 }
 
 void MainDialog::browseShaderPreset(void)
@@ -333,7 +348,9 @@ void MainDialog::on_buttonBox_clicked(QAbstractButton* button)
         this->viGammaDitherCheckBox->setChecked(true);
         this->nativeTextRectsCheckBox->setChecked(true);
         this->verticalSyncCheckBox->setChecked(false);
+        this->loadingShaderSettings = true;
         this->setShaderPreset(QString());
         this->shaderFullWindowCheckBox->setChecked(false);
+        this->loadingShaderSettings = false;
     }
 }
