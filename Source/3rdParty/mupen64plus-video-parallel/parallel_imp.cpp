@@ -539,19 +539,21 @@ bool vk_init()
 	}
 
 #ifdef __APPLE__
-	/* KosmicKrisp (and other non-MoltenVK drivers on Metal) lose frames with
-	 * FIFO in a composited window (about 51-56 instead of 60 fps), so for
-	 * VSync ask for MAILBOX instead: no waiting for the display, no tearing.
-	 * If MAILBOX isn't supported the WSI falls back to FIFO.
-	 * RMG_PARALLEL_FORCE_FIFO=1 keeps FIFO (for testing). */
+	/* With VSync, the WSI waits until the previous frame was displayed
+	 * (VK_KHR_present_wait, 1 frame of latency). KosmicKrisp supports
+	 * present_wait, and in a composited window it reports frames as displayed
+	 * late, which lost frames: Super Mario 64 outside the castle ran at
+	 * 46-56 fps instead of 60. Allowing 2 frames (as Granite does on Android
+	 * to absorb compositor jank) keeps a steady 60 fps with real VSync (FIFO).
+	 * MoltenVK doesn't wait this way. GRANITE_VULKAN_PRESENT_WAIT_LATENCY
+	 * set by the user is respected. */
 	{
 		const VkDriverId driver_id = wsi->get_device().get_device_features().driver_id;
-		const char *force_fifo = getenv("RMG_PARALLEL_FORCE_FIFO");
 		if (window_vsync && driver_id != VK_DRIVER_ID_MOLTENVK && driver_id != VkDriverId(0) &&
-		    !(force_fifo && strcmp(force_fifo, "1") == 0))
+		    !getenv("GRANITE_VULKAN_PRESENT_WAIT_LATENCY"))
 		{
-			LOGI("Vulkan driver on Metal is not MoltenVK, using MAILBOX instead of FIFO for VSync.\n");
-			wsi->set_present_mode(Vulkan::PresentMode::UnlockedNoTearing);
+			LOGI("Vulkan driver on Metal is not MoltenVK, using a present wait latency of 2 frames.\n");
+			wsi->set_present_frame_latency(2);
 		}
 	}
 #endif
