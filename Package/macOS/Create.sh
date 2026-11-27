@@ -164,6 +164,59 @@ else
     echo "warning: MoltenVK not found (brew install molten-vk), paraLLEl-RDP won't work"
 fi
 
+# 5b. KosmicKrisp (optional, Apple Silicon): LunarG's conformant Vulkan
+#     driver (Mesa, needs Metal 4 / macOS 26), used through the Vulkan
+#     loader, RMG prefers it on macOS 26+ and falls back to MoltenVK
+#     otherwise (see Source/RMG/main.cpp), from Homebrew's vulkan-loader
+#     and mesa (which only includes KosmicKrisp when built on macOS 26+)
+bundle_homebrew_deps()
+{
+    # copy the Homebrew libraries $1 links against into Frameworks
+    # (recursively) and point $1 at the copies
+    local file="$1" ref name src
+    while IFS= read -r ref
+    do
+        case "$ref" in
+            /opt/homebrew/*|/usr/local/*) ;;
+            *) continue ;;
+        esac
+        name="$(basename "$ref")"
+        if [ ! -f "$contents/Frameworks/$name" ]
+        then
+            src="$ref"
+            [ -f "$src" ] || continue
+            cp -L "$src" "$contents/Frameworks/$name"
+            chmod u+w "$contents/Frameworks/$name"
+            install_name_tool -id "@loader_path/$name" "$contents/Frameworks/$name" 2> /dev/null || true
+            bundle_homebrew_deps "$contents/Frameworks/$name"
+        fi
+        install_name_tool -change "$ref" "@loader_path/$name" "$file" 2> /dev/null || true
+    done < <(otool -L "$file" | tail -n +2 | awk '{ print $1 }')
+}
+if [ "$(uname -m)" = "arm64" ] && command -v brew > /dev/null
+then
+    vkloader="$(brew --prefix vulkan-loader 2> /dev/null)/lib/libvulkan.1.dylib"
+    kkdriver="$(brew --prefix mesa 2> /dev/null)/lib/libvulkan_kosmickrisp.dylib"
+    kkicd="$(ls "$(brew --prefix mesa 2> /dev/null)"/share/vulkan/icd.d/*kosmickrisp*.json 2> /dev/null | head -n 1 || true)"
+    if [ -f "$vkloader" ] && [ -f "$kkdriver" ] && [ -n "$kkicd" ]
+    then
+        for lib in "$vkloader:libvulkan.1.dylib" "$kkdriver:libvulkan_kosmickrisp.dylib"
+        do
+            cp -L "${lib%%:*}" "$contents/Frameworks/${lib##*:}"
+            chmod u+w "$contents/Frameworks/${lib##*:}"
+            install_name_tool -id "@executable_path/../Frameworks/${lib##*:}" "$contents/Frameworks/${lib##*:}"
+            bundle_homebrew_deps "$contents/Frameworks/${lib##*:}"
+        done
+        # the manifest's library_path is relative to the manifest itself
+        mkdir -p "$contents/Resources/vulkan/icd.d"
+        sed -E 's#"library_path"[[:space:]]*:[[:space:]]*"[^"]*"#"library_path": "../../../Frameworks/libvulkan_kosmickrisp.dylib"#' \
+            "$kkicd" > "$contents/Resources/vulkan/icd.d/kosmickrisp_icd.json"
+        echo "==> Bundled KosmicKrisp ($kkdriver)"
+    else
+        echo "note: KosmicKrisp not bundled (brew install vulkan-loader mesa, on macOS 26+), RMG will use MoltenVK"
+    fi
+fi
+
 # 6. librashader (optional) runs slang shader presets on the paraLLEl-RDP
 #    output, the plugin loads it from Contents/Frameworks at runtime
 librashader="${LIBRASHADER_LIB:-}"

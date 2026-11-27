@@ -26,8 +26,11 @@
 #endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
+#include <sys/sysctl.h>
 #include <filesystem>
 #include <climits>
+#include <clocale>
+#include <cstring>
 #endif
 
 #include <RMG-Core/Directories.hpp>
@@ -162,6 +165,48 @@ int main(int argc, char **argv)
             exeDirectory = std::filesystem::canonical(exePathBuffer, errorCode).parent_path();
         }
 
+#if defined(__aarch64__)
+        // On Apple Silicon with macOS 26 or later, prefer KosmicKrisp
+        // (LunarG's conformant Vulkan driver, part of Mesa, needs Metal 4).
+        // It's used through the Vulkan loader, which is told to only see the
+        // KosmicKrisp driver manifest. MoltenVK stays the fallback below.
+        // RMG_VULKAN_DRIVER=moltenvk forces MoltenVK, and libraries or driver
+        // manifests chosen by the user are left alone.
+        const char* forcedDriver = std::getenv("RMG_VULKAN_DRIVER");
+        const bool userChoice = std::getenv("QT_VULKAN_LIB") || std::getenv("GRANITE_VULKAN_LIBRARY") ||
+                                std::getenv("VK_DRIVER_FILES") || std::getenv("VK_ICD_FILENAMES");
+        char osVersion[32] = {0};
+        size_t osVersionSize = sizeof(osVersion) - 1;
+        const int osMajor = (sysctlbyname("kern.osproductversion", osVersion, &osVersionSize, nullptr, 0) == 0) ?
+                            std::atoi(osVersion) : 0;
+
+        if (!userChoice && osMajor >= 26 && !exeDirectory.empty() &&
+            !(forcedDriver && strcasecmp(forcedDriver, "moltenvk") == 0))
+        {
+            const std::filesystem::path kosmicKrispPaths[][2] =
+            {
+                { exeDirectory / "../Frameworks/libvulkan.1.dylib",
+                  exeDirectory / "../Resources/vulkan/icd.d/kosmickrisp_icd.json" },
+                { "/opt/homebrew/opt/vulkan-loader/lib/libvulkan.1.dylib",
+                  "/opt/homebrew/opt/mesa/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json" },
+            };
+
+            for (const auto& kosmicKrispPath : kosmicKrispPaths)
+            {
+                if (std::filesystem::is_regular_file(kosmicKrispPath[0], errorCode) &&
+                    std::filesystem::is_regular_file(kosmicKrispPath[1], errorCode))
+                {
+                    std::string loader = std::filesystem::canonical(kosmicKrispPath[0], errorCode).string();
+                    std::string manifest = std::filesystem::canonical(kosmicKrispPath[1], errorCode).string();
+                    setenv("QT_VULKAN_LIB", loader.c_str(), 0);
+                    setenv("GRANITE_VULKAN_LIBRARY", loader.c_str(), 0);
+                    setenv("VK_DRIVER_FILES", manifest.c_str(), 0);
+                    break;
+                }
+            }
+        }
+#endif // __aarch64__
+
         const std::filesystem::path moltenVKPaths[] =
         {
             exeDirectory / "../Frameworks/libMoltenVK.dylib",
@@ -235,6 +280,15 @@ int main(int argc, char **argv)
 #endif // _WIN32
 
     QApplication app(argc, argv);
+
+#ifdef __APPLE__
+    // QApplication switches the C library to the user's locale. KosmicKrisp
+    // (Mesa) writes shader constants with printf while translating shaders to
+    // Metal, so with a decimal comma (e.g. German) the generated Metal source
+    // doesn't compile ("excess elements in scalar initializer"). Qt formats
+    // numbers through QLocale, so the UI keeps the user's number format.
+    setlocale(LC_NUMERIC, "C");
+#endif
 
     UserInterface::MainWindow window;
 
