@@ -4,6 +4,8 @@
 #include "screen.h"
 #include <memory>
 #include <vector>
+#include <cstdlib>
+#include <cstring>
 #include "rdp_device.hpp"
 #include "wsi.hpp"
 #include "wsi_platform.hpp"
@@ -535,6 +537,24 @@ bool vk_init()
 		vk_destroy();
 		return false;
 	}
+
+#ifdef __APPLE__
+	/* KosmicKrisp (and other non-MoltenVK drivers on Metal) lose frames with
+	 * FIFO in a composited window (about 51-56 instead of 60 fps), so for
+	 * VSync ask for MAILBOX instead: no waiting for the display, no tearing.
+	 * If MAILBOX isn't supported the WSI falls back to FIFO.
+	 * RMG_PARALLEL_FORCE_FIFO=1 keeps FIFO (for testing). */
+	{
+		const VkDriverId driver_id = wsi->get_device().get_device_features().driver_id;
+		const char *force_fifo = getenv("RMG_PARALLEL_FORCE_FIFO");
+		if (window_vsync && driver_id != VK_DRIVER_ID_MOLTENVK && driver_id != VkDriverId(0) &&
+		    !(force_fifo && strcmp(force_fifo, "1") == 0))
+		{
+			LOGI("Vulkan driver on Metal is not MoltenVK, using MAILBOX instead of FIFO for VSync.\n");
+			wsi->set_present_mode(Vulkan::PresentMode::UnlockedNoTearing);
+		}
+	}
+#endif
 
 	uintptr_t aligned_rdram = reinterpret_cast<uintptr_t>(gfx.RDRAM);
 	uintptr_t offset = 0;
