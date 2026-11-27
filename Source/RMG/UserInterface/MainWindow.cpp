@@ -26,6 +26,7 @@
 #include "UserInterface/EventFilter.hpp"
 #include "Utilities/QtKeyToSdl3Key.hpp"
 #include "Utilities/QtMessageBox.hpp"
+#include "Utilities/MacVulkanDriver.hpp"
 #include "OnScreenDisplay.hpp"
 #include "Callbacks.hpp"
 #include "VidExt.hpp"
@@ -96,6 +97,13 @@ bool MainWindow::Init(QApplication* app, bool showUI, bool launchROM)
         this->showErrorMessage("CoreInit() Failed", QString::fromStdString(CoreGetError()));
         return false;
     }
+
+#ifdef __APPLE__
+    // choose the Vulkan library before anything uses Vulkan,
+    // a change of the setting takes effect after a restart
+    Utilities::MacVulkanConfigure(static_cast<Utilities::MacVulkanDriver>(
+        CoreSettingsGetIntValue(SettingsID::GUI_VulkanDriver)));
+#endif // __APPLE__
 
     if (!CoreApplyPluginSettings())
     {

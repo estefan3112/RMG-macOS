@@ -113,6 +113,10 @@ static l_Setting get_setting(SettingsID settingId)
 #endif
                   };
         break;
+    case SettingsID::GUI_VulkanDriver:
+        // macOS only: 0 = automatic, 1 = MoltenVK, 2 = KosmicKrisp
+        setting = {SETTING_SECTION_GUI, "VulkanDriver", 0};
+        break;
     case SettingsID::GUI_ShowVerboseLogMessages:
         setting = {SETTING_SECTION_GUI, "ShowVerboseLogMessages", false};
         break;
