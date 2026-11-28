@@ -167,8 +167,10 @@ fi
 # 5b. KosmicKrisp (optional, Apple Silicon): LunarG's conformant Vulkan
 #     driver (Mesa, needs Metal 4 / macOS 26), used through the Vulkan
 #     loader, RMG prefers it on macOS 26+ and falls back to MoltenVK
-#     otherwise (see Source/RMG/main.cpp), from Homebrew's vulkan-loader
-#     and mesa (which only includes KosmicKrisp when built on macOS 26+)
+#     otherwise (see Source/RMG/Utilities/MacVulkanDriver.cpp).
+#     Taken from VULKAN_LOADER_LIB, KOSMICKRISP_LIB and KOSMICKRISP_ICD
+#     (e.g. the LunarG Vulkan SDK, as in CI), otherwise from Homebrew's
+#     vulkan-loader and mesa (which only include KosmicKrisp on macOS 26+)
 bundle_homebrew_deps()
 {
     # copy the Homebrew libraries $1 links against into Frameworks
@@ -193,11 +195,17 @@ bundle_homebrew_deps()
         install_name_tool -change "$ref" "@loader_path/$name" "$file" 2> /dev/null || true
     done < <(otool -L "$file" | tail -n +2 | awk '{ print $1 }')
 }
-if [ "$(uname -m)" = "arm64" ] && command -v brew > /dev/null
+if [ "$(uname -m)" = "arm64" ]
 then
-    vkloader="$(brew --prefix vulkan-loader 2> /dev/null)/lib/libvulkan.1.dylib"
-    kkdriver="$(brew --prefix mesa 2> /dev/null)/lib/libvulkan_kosmickrisp.dylib"
-    kkicd="$(ls "$(brew --prefix mesa 2> /dev/null)"/share/vulkan/icd.d/*kosmickrisp*.json 2> /dev/null | head -n 1 || true)"
+    vkloader="${VULKAN_LOADER_LIB:-}"
+    kkdriver="${KOSMICKRISP_LIB:-}"
+    kkicd="${KOSMICKRISP_ICD:-}"
+    if [ -z "$vkloader$kkdriver$kkicd" ] && command -v brew > /dev/null
+    then
+        vkloader="$(brew --prefix vulkan-loader 2> /dev/null)/lib/libvulkan.1.dylib"
+        kkdriver="$(brew --prefix mesa 2> /dev/null)/lib/libvulkan_kosmickrisp.dylib"
+        kkicd="$(ls "$(brew --prefix mesa 2> /dev/null)"/share/vulkan/icd.d/*kosmickrisp*.json 2> /dev/null | head -n 1 || true)"
+    fi
     if [ -f "$vkloader" ] && [ -f "$kkdriver" ] && [ -n "$kkicd" ]
     then
         for lib in "$vkloader:libvulkan.1.dylib" "$kkdriver:libvulkan_kosmickrisp.dylib"
@@ -213,7 +221,7 @@ then
             "$kkicd" > "$contents/Resources/vulkan/icd.d/kosmickrisp_icd.json"
         echo "==> Bundled KosmicKrisp ($kkdriver)"
     else
-        echo "note: KosmicKrisp not bundled (brew install vulkan-loader mesa, on macOS 26+), RMG will use MoltenVK"
+        echo "note: KosmicKrisp not bundled (set VULKAN_LOADER_LIB, KOSMICKRISP_LIB and KOSMICKRISP_ICD, or brew install vulkan-loader mesa on macOS 26+), RMG will use MoltenVK"
     fi
 fi
 

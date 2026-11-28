@@ -89,6 +89,56 @@ jobs:
           test -n "$lib"
           echo "LIBRASHADER_LIB=$lib" >> "$GITHUB_ENV"
 
+      - name: Cache Vulkan SDK
+        id: vulkan-sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/VulkanSDK
+          key: vulkan-sdk-macos-1.4.363.1
+
+      - name: Install Vulkan SDK (KosmicKrisp + Vulkan loader)
+        env:
+          VULKAN_SDK_VERSION: 1.4.363.1
+          CACHE_HIT: ${{ steps.vulkan-sdk-cache.outputs.cache-hit }}
+        run: |
+          # LunarG's SDK ships KosmicKrisp prebuilt (Homebrew's mesa only
+          # includes it when built on macOS 26), RMG uses it on macOS 26+
+          # and falls back to MoltenVK on older systems
+          sdk="$RUNNER_TEMP/VulkanSDK"
+          if [ "$CACHE_HIT" != "true" ]
+          then
+              zip="vulkansdk-macos-${VULKAN_SDK_VERSION}.zip"
+              curl -fsSL -o "$RUNNER_TEMP/$zip" \
+                "https://sdk.lunarg.com/sdk/download/${VULKAN_SDK_VERSION}/mac/$zip"
+              mkdir -p "$RUNNER_TEMP/vulkansdk-installer"
+              unzip -q "$RUNNER_TEMP/$zip" -d "$RUNNER_TEMP/vulkansdk-installer"
+              installer="$(find "$RUNNER_TEMP/vulkansdk-installer" -path "*.app/Contents/MacOS/*" -type f -perm -u+x | head -n 1)"
+              test -n "$installer"
+              # copy_only=1: plain copy into --root, no admin rights or system install
+              "$installer" --root "$sdk" --accept-licenses --default-answer \
+                           --confirm-command install copy_only=1
+          fi
+
+          loader="$(find "$sdk" -path "*/macOS/lib/libvulkan.1.dylib" | head -n 1)"
+          kk="$(find "$sdk" -name libvulkan_kosmickrisp.dylib | head -n 1)"
+          icd="$(find "$sdk" -path "*/icd.d/*kosmickrisp*.json" | head -n 1)"
+          echo "loader: $loader"
+          echo "KosmicKrisp: $kk"
+          echo "manifest: $icd"
+          test -n "$loader" && test -n "$kk" && test -n "$icd"
+          cat "$icd"
+          for lib in "$loader" "$kk"
+          do
+              echo "--- $(basename "$lib")"
+              lipo -info "$lib"
+              otool -L "$lib"
+              otool -l "$lib" | grep -A4 LC_BUILD_VERSION | grep -E "minos|sdk" || true
+          done
+
+          echo "VULKAN_LOADER_LIB=$loader" >> "$GITHUB_ENV"
+          echo "KOSMICKRISP_LIB=$kk" >> "$GITHUB_ENV"
+          echo "KOSMICKRISP_ICD=$icd" >> "$GITHUB_ENV"
+
       - name: Create app bundle
         run: CREATE_DMG=1 bash ./Package/macOS/Create.sh Bin/Release Build/macOS
 
@@ -98,6 +148,18 @@ jobs:
           # starts RMG once, which proves that every linked library
           # resolves inside the bundle (perl's alarm acts as a timeout)
           perl -e 'alarm 30; exec @ARGV' Build/macOS/RMG.app/Contents/MacOS/RMG --version
+
+      - name: Check bundled Vulkan drivers
+        run: |
+          fw=Build/macOS/RMG.app/Contents/Frameworks
+          for lib in libMoltenVK.dylib libvulkan.1.dylib libvulkan_kosmickrisp.dylib
+          do
+              test -f "$fw/$lib" || { echo "error: $lib missing from the bundle"; exit 1; }
+              echo "--- $lib"
+              otool -L "$fw/$lib"
+          done
+          cat Build/macOS/RMG.app/Contents/Resources/vulkan/icd.d/kosmickrisp_icd.json
+          du -sh "$fw"/libvulkan*.dylib "$fw"/libMoltenVK.dylib
 
       - name: Notarize
         if: env.HAS_SIGNING == 'true' && env.HAS_NOTARIZATION == 'true'
