@@ -191,4 +191,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" Build/macOS/*.dmg \
              --repo "$GITHUB_REPOSITORY" \
              --title "RMG $GITHUB_REF_NAME for macOS (Apple Silicon)" \
-             --notes "Unofficial macOS build of Rosalie's Mupen GUI with the mupen64plus-core dynarec. Plugins: GLideN64, RSP HLE, RSP CXD4, RMG-Audio, RMG-Input, RMG-Input-GCA."
+             --notes-file Package/macOS/ReleaseNotes.md
