@@ -30,7 +30,6 @@
 #include <sys/sysctl.h>
 #include <filesystem>
 #include <climits>
-#include <clocale>
 #include <cstring>
 #endif
 
@@ -214,15 +213,6 @@ int main(int argc, char **argv)
     // so with a decimal comma (i.e German) it misreads the config version
     // and copies SaveStatePath into SaveSRAMPath on every start (#535)
     setlocale(LC_NUMERIC, "C");
-
-#ifdef __APPLE__
-    // QApplication switches the C library to the user's locale. KosmicKrisp
-    // (Mesa) writes shader constants with printf while translating shaders to
-    // Metal, so with a decimal comma (e.g. German) the generated Metal source
-    // doesn't compile ("excess elements in scalar initializer"). Qt formats
-    // numbers through QLocale, so the UI keeps the user's number format.
-    setlocale(LC_NUMERIC, "C");
-#endif
 
     UserInterface::MainWindow window;
 
