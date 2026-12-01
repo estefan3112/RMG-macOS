@@ -19,7 +19,7 @@ Signed and notarized builds are available on the [Releases](https://github.com/e
 - RSP HLE and CXD4, RMG's audio and input plugins, GameCube adapter input
 - macOS Game Mode in fullscreen
 
-Tested on a Mac mini M2 Pro with macOS 26 with a longer list of games, including Super Mario 64, The Legend of Zelda: Ocarina of Time and Majora's Mask, Banjo-Kazooie, Star Wars: Rogue Squadron, Gauntlet Legends, and Wipeout 64.
+Tested on a Mac mini M2 Pro with macOS 26 with a longer list of games I own, including Super Mario 64, The Legend of Zelda: Ocarina of Time and Majora's Mask, Super Mario Kart 64 etc.
 
 ### Not (yet) available on macOS
 
