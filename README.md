@@ -4,20 +4,26 @@
 > The macOS work lives in the [`macos`](https://github.com/estefan3112/RMG-macOS/tree/macos) branch; `master` mirrors upstream.
 > Please report macOS issues here, not to the upstream RMG project.
 
+### Download
+
+Signed and notarized builds are available on the [Releases](https://github.com/estefan3112/RMG-macOS/releases) page (Apple Silicon, macOS 15 or later). Open the DMG and drag `RMG.app` to your Applications folder.
+
 ### What works
 
 - Native arm64 build as a regular `RMG.app` (Qt 6, SDL3), started from Finder or Terminal
-- **mupen64plus dynamic recompiler on Apple Silicon**, including a fix for the arm64 dynarec that is also submitted upstream as [mupen64plus/mupen64plus-core#1198](https://github.com/mupen64plus/mupen64plus-core/pull/1198)
+- **mupen64plus dynamic recompiler on Apple Silicon**, including a fix for the arm64 dynarec that has since been merged upstream ([mupen64plus/mupen64plus-core#1198](https://github.com/mupen64plus/mupen64plus-core/pull/1198))
 - **GLideN64** (OpenGL 4.1) with resizing, fullscreen, VSync, FXAA, anisotropic filtering and hires textures
+- **paraLLEl-RDP** (Vulkan) with upscaling, running on **KosmicKrisp** (LunarG's conformant Vulkan driver, Apple Silicon with macOS 26 or later) or **MoltenVK**, selectable in the settings; *Automatic* picks KosmicKrisp where available and falls back to MoltenVK
+- **CRT shaders** for paraLLEl-RDP via [librashader](https://github.com/SnowflakePowered/librashader) (RetroArch slang shaders), with a preset picker and parameter UI; bundled presets include crt-cgwg-fast and three koko-aio presets
 - **paraLLEl-RSP** with its JIT (MAP_JIT), both as RSP plugin and as automatic fallback for the HLE RSP plugin (e.g. Conker's Bad Fur Day)
 - RSP HLE and CXD4, RMG's audio and input plugins, GameCube adapter input
 - macOS Game Mode in fullscreen
 
-Tested on a Mac mini M2 Pro with macOS 26 with a longer list of games, including Super Mario 64, Legend Of Zelda - Oracina of Time and Majora's Mask, Star Wars: Rogue Squadron, Gauntlet Legends, and Wipeout 64.
+Tested on a Mac mini M2 Pro with macOS 26 with a longer list of games, including Super Mario 64, The Legend of Zelda: Ocarina of Time and Majora's Mask, Banjo-Kazooie, Star Wars: Rogue Squadron, Gauntlet Legends, and Wipeout 64.
 
 ### Not (yet) available on macOS
 
-- paraLLEl-RDP (Vulkan, needs MoltenVK) and softrdp
+- softrdp
 - MSAA in GLideN64 (use FXAA instead); threaded video and async shader compilation
 - raphnetraw input, netplay, voice recognition (VRU)
 
