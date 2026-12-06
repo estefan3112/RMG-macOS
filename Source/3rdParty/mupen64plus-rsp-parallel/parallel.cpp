@@ -22,6 +22,7 @@ RSP::JIT::CPU cpu;
 #endif
 short MFC0_count[32];
 int SP_STATUS_TIMEOUT;
+bool SP_STATUS_TIMEOUT_YIELD;
 } // namespace RSP
 
 extern "C"
@@ -69,6 +70,7 @@ extern "C"
 
 		for (auto &count : RSP::MFC0_count)
 			count = 0;
+		RSP::SP_STATUS_TIMEOUT_YIELD = false;
 
 		while (!(*RSP::rsp.SP_STATUS_REG & SP_STATUS_HALT))
 		{
@@ -84,6 +86,14 @@ extern "C"
 			return cycles;
 		else if (*RSP::cpu.get_state().cp0.irq & 1)
 			RSP::rsp.CheckInterrupts();
+		else if (RSP::SP_STATUS_TIMEOUT_YIELD)
+		{
+			// We only halted to give the CPU a chance to run (e.g. a microcode polling
+			// SP_STATUS for a signal, or spinning on a display list the CPU is about to
+			// patch). Like cxd4, fall through and clear HALT so the task resumes on the
+			// next DoRspCycles call instead of being stranded.
+			RSP::SP_STATUS_TIMEOUT = 16;
+		}
 		else if (*RSP::rsp.SP_STATUS_REG & SP_STATUS_HALT)
 			return cycles;
 		else if (*RSP::rsp.SP_SEMAPHORE_REG != 0) // Semaphore lock fixes.
