@@ -367,6 +367,45 @@ EXPORT void CALL DllConfig(p_void hParent)
 
 #endif
 
+
+/* --- Gauntlet Legends debug (temporary): memory dumps --- */
+static unsigned gdbg_dump_call(void)
+{
+    static int v = -2;
+    if (v == -2)
+    {
+        const char *e = getenv("GAUNTLET_DUMP_CALL");
+        v = e ? atoi(e) : 12;
+    }
+    return (unsigned)v;
+}
+static void gdbg_dump(const char *tag, unsigned call, const char *when,
+                      const unsigned char *imem, const unsigned char *dmem,
+                      const unsigned int *sr, unsigned pc, unsigned status)
+{
+    const char *dir = getenv("GAUNTLET_DUMP_DIR");
+    char path[1024];
+    FILE *f;
+    unsigned i;
+    if (!dir || strlen(dir) > 900)
+        return;
+    sprintf(path, "%s/%s-call%u-%s-imem.bin", dir, tag, call, when);
+    if ((f = fopen(path, "wb"))) { fwrite(imem, 1, 0x1000, f); fclose(f); }
+    sprintf(path, "%s/%s-call%u-%s-dmem.bin", dir, tag, call, when);
+    if ((f = fopen(path, "wb"))) { fwrite(dmem, 1, 0x1000, f); fclose(f); }
+    sprintf(path, "%s/%s-call%u-%s-regs.txt", dir, tag, call, when);
+    if ((f = fopen(path, "w")))
+    {
+        fprintf(f, "pc=%03x status=%08x\n", pc, status);
+        for (i = 0; i < 32; i++)
+            fprintf(f, "r%u=%08x\n", i, sr[i]);
+        fclose(f);
+    }
+    fprintf(stderr, "[%s] dumped call %u (%s) to %s\n", tag, call, when, dir);
+}
+/* --- end debug --- */
+static unsigned cxd4_call_counter = 0;
+
 EXPORT unsigned int CALL DoRspCycles(unsigned int cycles)
 {
     static char task_debug[] = "unknown task type:  0x????????";
@@ -470,7 +509,26 @@ EXPORT unsigned int CALL DoRspCycles(unsigned int cycles)
     for (i = 0; i < NUMBER_OF_SCALAR_REGISTERS; i++)
         MFC0_count[i] = 0;
 #endif
-    run_task();
+    {
+        unsigned cxd4_call = ++cxd4_call_counter;
+        unsigned start_pc = FIT_IMEM(GET_RCP_REG(SP_PC_REG));
+        if (cxd4_call <= 300)
+            fprintf(stderr, "[CXD4] #%u start pc=%03x type=%u flags=%x ucode=%08x ucode_size=%x ucode_data=%08x status=%08x\n",
+                    cxd4_call, start_pc, *(pu32)(DMEM + 0xFC0), *(pu32)(DMEM + 0xFC4), *(pu32)(DMEM + 0xFD0),
+                    *(pu32)(DMEM + 0xFD4), *(pu32)(DMEM + 0xFD8), (unsigned)GET_RCP_REG(SP_STATUS_REG));
+        if (cxd4_call == gdbg_dump_call())
+            gdbg_dump("CXD4", cxd4_call, "start", IMEM, DMEM, (const unsigned int *)SR, start_pc,
+                      (unsigned)GET_RCP_REG(SP_STATUS_REG));
+        run_task();
+        if (cxd4_call == gdbg_dump_call())
+            gdbg_dump("CXD4", cxd4_call, "end", IMEM, DMEM, (const unsigned int *)SR,
+                      FIT_IMEM(GET_RCP_REG(SP_PC_REG)), (unsigned)GET_RCP_REG(SP_STATUS_REG));
+        if (cxd4_call <= 300)
+            fprintf(stderr, "[CXD4] #%u end   pc=%03x why=%s status=%08x\n", cxd4_call,
+                    FIT_IMEM(GET_RCP_REG(SP_PC_REG)),
+                    (*CR[0x4] & SP_STATUS_BROKE) ? "BREAK" : (GET_RCP_REG(MI_INTR_REG) & 1) ? "IRQ" : "OTHER",
+                    (unsigned)GET_RCP_REG(SP_STATUS_REG));
+    }
 
 /*
  * An optional EMMS when compiling with Intel SIMD or MMX support.

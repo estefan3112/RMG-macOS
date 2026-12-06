@@ -5,6 +5,8 @@
 #endif
 #include <stdint.h>
 #include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
 
 #include "m64p_plugin.h"
 #include "rsp_1.1.h"
@@ -22,7 +24,60 @@ RSP::JIT::CPU cpu;
 #endif
 short MFC0_count[32];
 int SP_STATUS_TIMEOUT;
+bool SP_STATUS_TIMEOUT_YIELD;
 } // namespace RSP
+
+// --- Gauntlet Legends debug (temporary) ---
+// PRSP_NO_TIMEOUT=1 disables the forced HALT after repeated SP_STATUS reads.
+static bool prsp_no_timeout()
+{
+	static int v = -1;
+	if (v < 0)
+		v = getenv("PRSP_NO_TIMEOUT") ? 1 : 0;
+	return v == 1;
+}
+static unsigned prsp_call_counter = 0;
+static unsigned prsp_extra_lines = 0;
+static const unsigned PRSP_LOG_CALLS = 300;
+static const unsigned PRSP_EXTRA_LINES = 1000;
+// --- end debug ---
+
+/* --- Gauntlet Legends debug (temporary): memory dumps --- */
+static unsigned gdbg_dump_call(void)
+{
+	static int v = -2;
+	if (v == -2)
+	{
+		const char *e = getenv("GAUNTLET_DUMP_CALL");
+		v = e ? atoi(e) : 12;
+	}
+	return (unsigned)v;
+}
+static void gdbg_dump(const char *tag, unsigned call, const char *when,
+                      const unsigned char *imem, const unsigned char *dmem,
+                      const unsigned int *sr, unsigned pc, unsigned status)
+{
+	const char *dir = getenv("GAUNTLET_DUMP_DIR");
+	char path[1024];
+	FILE *f;
+	unsigned i;
+	if (!dir)
+		return;
+	snprintf(path, sizeof(path), "%s/%s-call%u-%s-imem.bin", dir, tag, call, when);
+	if ((f = fopen(path, "wb"))) { fwrite(imem, 1, 0x1000, f); fclose(f); }
+	snprintf(path, sizeof(path), "%s/%s-call%u-%s-dmem.bin", dir, tag, call, when);
+	if ((f = fopen(path, "wb"))) { fwrite(dmem, 1, 0x1000, f); fclose(f); }
+	snprintf(path, sizeof(path), "%s/%s-call%u-%s-regs.txt", dir, tag, call, when);
+	if ((f = fopen(path, "w")))
+	{
+		fprintf(f, "pc=%03x status=%08x\n", pc, status);
+		for (i = 0; i < 32; i++)
+			fprintf(f, "r%u=%08x\n", i, sr[i]);
+		fclose(f);
+	}
+	fprintf(stderr, "[%s] dumped call %u (%s) to %s\n", tag, call, when, dir);
+}
+/* --- end debug --- */
 
 extern "C"
 {
@@ -62,6 +117,19 @@ extern "C"
 		// Run CPU until we either break or we need to fire an IRQ.
 		RSP::cpu.get_state().pc = *RSP::rsp.SP_PC_REG & 0xfff;
 
+		unsigned prsp_call = ++prsp_call_counter;
+		bool prsp_log = prsp_call <= PRSP_LOG_CALLS;
+		if (prsp_log)
+		{
+			const uint32_t *t = reinterpret_cast<const uint32_t *>(RSP::rsp.DMEM + 0xFC0);
+			fprintf(stderr,
+			        "[PRSP] #%u start pc=%03x type=%u flags=%x ucode=%08x ucode_size=%x ucode_data=%08x status=%08x\n",
+			        prsp_call, RSP::cpu.get_state().pc, t[0], t[1], t[4], t[5], t[6], *RSP::rsp.SP_STATUS_REG);
+		}
+		if (prsp_call == gdbg_dump_call())
+			gdbg_dump("PRSP", prsp_call, "start", RSP::rsp.IMEM, RSP::rsp.DMEM, RSP::cpu.get_state().sr,
+			          RSP::cpu.get_state().pc, *RSP::rsp.SP_STATUS_REG);
+
 #ifdef INTENSE_DEBUG
 		fprintf(stderr, "RUN TASK: %u\n", RSP::cpu.get_state().pc);
 		log_rsp_mem_parallel();
@@ -69,6 +137,7 @@ extern "C"
 
 		for (auto &count : RSP::MFC0_count)
 			count = 0;
+		RSP::SP_STATUS_TIMEOUT_YIELD = false;
 
 		while (!(*RSP::rsp.SP_STATUS_REG & SP_STATUS_HALT))
 		{
@@ -78,19 +147,45 @@ extern "C"
 		}
 
 		*RSP::rsp.SP_PC_REG = 0x04001000 | (RSP::cpu.get_state().pc & 0xffc);
+		if (prsp_call == gdbg_dump_call())
+			gdbg_dump("PRSP", prsp_call, "end", RSP::rsp.IMEM, RSP::rsp.DMEM, RSP::cpu.get_state().sr,
+			          RSP::cpu.get_state().pc, *RSP::rsp.SP_STATUS_REG);
+
+		{
+			uint32_t st = *RSP::rsp.SP_STATUS_REG;
+			bool irq = (*RSP::cpu.get_state().cp0.irq & 1) != 0;
+			const char *why = (st & SP_STATUS_BROKE) ? "BREAK" :
+			                  irq ? "IRQ" :
+			                  (st & SP_STATUS_HALT) ? "HALT-without-BREAK (status timeout?)" : "?";
+			bool abnormal = !(st & SP_STATUS_BROKE);
+			if (prsp_log || (abnormal && prsp_extra_lines < PRSP_EXTRA_LINES))
+			{
+				if (!prsp_log)
+					prsp_extra_lines++;
+				fprintf(stderr, "[PRSP] #%u end   pc=%03x why=%s status=%08x timeout=%d\n", prsp_call,
+				        RSP::cpu.get_state().pc, why, st, RSP::SP_STATUS_TIMEOUT);
+			}
+		}
 
 		// From CXD4.
 		if (*RSP::rsp.SP_STATUS_REG & SP_STATUS_BROKE)
 			return cycles;
 		else if (*RSP::cpu.get_state().cp0.irq & 1)
 			RSP::rsp.CheckInterrupts();
+		else if (RSP::SP_STATUS_TIMEOUT_YIELD)
+		{
+			// We only halted to give the CPU a chance to run (e.g. a microcode spinning on a
+			// display list the CPU is about to patch). Like cxd4, fall through and clear HALT
+			// so the task continues on the next DoRspCycles call instead of being stranded.
+			RSP::SP_STATUS_TIMEOUT = 16;
+		}
 		else if (*RSP::rsp.SP_STATUS_REG & SP_STATUS_HALT)
 			return cycles;
 		else if (*RSP::rsp.SP_SEMAPHORE_REG != 0) // Semaphore lock fixes.
 		{
 		}
 		else
-			RSP::SP_STATUS_TIMEOUT = 16; // From now on, wait 16 times, not 0x7fff
+			RSP::SP_STATUS_TIMEOUT = prsp_no_timeout() ? 0x7fffffff : 16; // From now on, wait 16 times, not 0x7fff
 
 		// CPU restarts with the correct SIGs.
 		*RSP::rsp.SP_STATUS_REG &= ~SP_STATUS_HALT;
@@ -158,7 +253,8 @@ extern "C"
 		RSP::cpu.get_state().cp0.irq = RSP::rsp.MI_INTR_REG;
 
 		// From CXD4.
-		RSP::SP_STATUS_TIMEOUT = 0x7fff;
+		RSP::SP_STATUS_TIMEOUT = prsp_no_timeout() ? 0x7fffffff : 0x7fff;
+		fprintf(stderr, "[PRSP] InitiateRSP: status timeout %s\n", prsp_no_timeout() ? "DISABLED" : "enabled");
 
 		RSP::cpu.set_dmem(reinterpret_cast<uint32_t *>(Rsp_Info.DMEM));
 		RSP::cpu.set_imem(reinterpret_cast<uint32_t *>(Rsp_Info.IMEM));

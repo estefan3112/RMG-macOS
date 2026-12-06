@@ -8,6 +8,7 @@ namespace RSP
 extern RSP_INFO rsp;
 extern short MFC0_count[32];
 extern int SP_STATUS_TIMEOUT;
+extern bool SP_STATUS_TIMEOUT_YIELD;
 } // namespace RSP
 #endif
 
@@ -34,6 +35,8 @@ extern "C"
 			RSP::MFC0_count[rt] += 1;
 			if (RSP::MFC0_count[rt] >= RSP::SP_STATUS_TIMEOUT)
 			{
+				// Yield to the CPU; DoRspCycles clears HALT again so the task resumes later.
+				RSP::SP_STATUS_TIMEOUT_YIELD = true;
 				*RSP::rsp.SP_STATUS_REG |= SP_STATUS_HALT;
 				return MODE_CHECK_FLAGS;
 			}
