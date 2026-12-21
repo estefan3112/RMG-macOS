@@ -84,8 +84,10 @@ extern "C"
 			return cycles;
 		else if (*RSP::cpu.get_state().cp0.irq & 1)
 			RSP::rsp.CheckInterrupts();
-		else if (*RSP::rsp.SP_STATUS_REG & SP_STATUS_HALT)
-			return cycles;
+		// Don't return early on a plain SP_STATUS_HALT (as paraLLEl-N64 does): the HALT may
+		// come from the SP_STATUS polling timeout in RSP_MFC0, which only yields to the CPU.
+		// Returning here would leave the task stranded and deadlock games like Gauntlet
+		// Legends, World Driver Championship and Stunt Racer 64.
 		else if (*RSP::rsp.SP_SEMAPHORE_REG != 0) // Semaphore lock fixes.
 		{
 		}
