@@ -23,8 +23,7 @@ Tested on a Mac mini M2 Pro with macOS 26 with a longer list of games I own, inc
 
 ### Not (yet) available on macOS
 
-- softrdp
-- GLideN64's async shader compilation (needs an OpenGL extension that macOS's OpenGL 4.1 lacks)
+- GLideN64's async shader compilation (needs an OpenGL extension that macOS's OpenGL 4.1 lacks, option removed from macOS build)
 - raphnetraw input, netplay, voice recognition (VRU)
 
 ### Building
