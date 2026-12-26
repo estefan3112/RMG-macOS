@@ -215,9 +215,12 @@ ExternalProject_Add(mupen64plus-video-parallel
     BUILD_BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/mupen64plus-video-parallel/mupen64plus-video-parallel.${SO_EXT}
 )
 
-# not yet ported to macOS: softrdp
-if (NOT APPLE)
 set(SOFTRDP_MAKE_OPTFLAGS "-fPIC ${MAKE_OPTFLAGS}")
+# SoftRDP's Makefile names the plugin .so on every non-Windows host;
+# RMG looks for .dylib on macOS
+if (APPLE)
+    set(SOFTRDP_MAKE_EXTRA DLL=.dylib)
+endif(APPLE)
 ExternalProject_Add(mupen64plus-video-softrdp
     SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/mupen64plus-video-softrdp/
 
@@ -229,13 +232,12 @@ ExternalProject_Add(mupen64plus-video-softrdp
         CFLAGS=${SOFTRDP_MAKE_OPTFLAGS} LDFLAGS=${SOFTRDP_MAKE_OPTFLAGS}
         BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}/mupen64plus-video-softrdp
         OBJ_DIR=${CMAKE_CURRENT_BINARY_DIR}/mupen64plus-video-softrdp
-        WINDOWS=0
+        WINDOWS=0 ${SOFTRDP_MAKE_EXTRA}
     BUILD_IN_SOURCE True
     BUILD_ALWAYS True
 
     BUILD_BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/mupen64plus-video-softrdp/mupen64plus-video-softrdp.${SO_EXT}
 )
-endif(NOT APPLE)
 
 set(IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/imgui)
 set(IMGUI_SOURCES
@@ -298,10 +300,8 @@ set(MUPEN64PLUS_PLUGIN_GFX_GLIDEN64_DATA ${GLIDEN64_CUSTOM_INI} PARENT_SCOPE)
 ExternalProject_Get_property(mupen64plus-video-parallel BUILD_BYPRODUCTS)
 set(MUPEN64PLUS_PLUGIN_GFX_PARALLEL ${BUILD_BYPRODUCTS} PARENT_SCOPE)
 
-if (NOT APPLE)
-    ExternalProject_Get_property(mupen64plus-video-softrdp BUILD_BYPRODUCTS)
-    set(MUPEN64PLUS_PLUGIN_GFX_SOFTRDP ${BUILD_BYPRODUCTS} PARENT_SCOPE)
-endif(NOT APPLE)
+ExternalProject_Get_property(mupen64plus-video-softrdp BUILD_BYPRODUCTS)
+set(MUPEN64PLUS_PLUGIN_GFX_SOFTRDP ${BUILD_BYPRODUCTS} PARENT_SCOPE)
 
 set(IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/imgui PARENT_SCOPE)
 

@@ -99,7 +99,11 @@ static void *platform_gl_proc(const char *name)
      * handle is refcounted and the context outlives any single presenter. */
     static void *libgl = NULL;
     if (!libgl) {
+#ifdef __APPLE__
+        libgl = dlopen("/System/Library/Frameworks/OpenGL.framework/OpenGL", RTLD_LAZY);
+#else
         libgl = dlopen("libGL.so.1", RTLD_LAZY);
+#endif
         if (!libgl) {
             return NULL;
         }
