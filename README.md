@@ -24,7 +24,7 @@ Tested on a Mac mini M2 Pro with macOS 26 with a longer list of games I own, inc
 ### Not (yet) available on macOS
 
 - softrdp
-- MSAA in GLideN64 (use FXAA instead); threaded video and async shader compilation
+- GLideN64's threaded video and async shader compilation (async shaders need an OpenGL extension that macOS's OpenGL 4.1 lacks)
 - raphnetraw input, netplay, voice recognition (VRU)
 
 ### Building
