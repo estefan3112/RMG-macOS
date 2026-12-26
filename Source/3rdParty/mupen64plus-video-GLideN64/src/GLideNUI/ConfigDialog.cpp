@@ -218,6 +218,11 @@ void ConfigDialog::_init(bool reInit, bool blockCustomSettings)
 	ui->vSyncCheckBox->setChecked(config.video.verticalSync != 0);
 	ui->threadedVideoCheckBox->setChecked(config.video.threadedVideo != 0);
 	ui->asyncShadersCheckBox->setChecked(config.video.asyncShaderCompilation != 0);
+#ifdef __APPLE__
+	// macOS's OpenGL 4.1 lacks GL_ARB/KHR_parallel_shader_compile, so async
+	// shader compilation can never be used there; hide the option.
+	ui->asyncShadersCheckBox->setVisible(false);
+#endif
 
 	switch (config.texture.bilinearMode) {
 	case BILINEAR_3POINT:
